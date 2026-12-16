@@ -1,18 +1,18 @@
 //+------------------------------------------------------------------+
-//|              VSA_APlus_Final_MT4.mq4                             |
-//|   VSA + MA20/50/200 + Key Levels + Alerts + Score + Labels       |
+//|                    VSA_APlus_Final_MT4.mq4                       |
+//|   Final VSA indicator + HUD + ASCII labels + ATR5D              |
 //+------------------------------------------------------------------+
 #property strict
 #property indicator_chart_window
 #property indicator_buffers 7
 
-#property indicator_color1 DodgerBlue   // No Demand
-#property indicator_color2 Red          // Buying Climax
-#property indicator_color3 LimeGreen    // No Supply
-#property indicator_color4 Gold         // Test
-#property indicator_color5 Crimson      // Upthrust
-#property indicator_color6 Magenta      // Stopping Volume
-#property indicator_color7 DeepSkyBlue  // Selling Climax
+#property indicator_color1 DodgerBlue
+#property indicator_color2 Red
+#property indicator_color3 LimeGreen
+#property indicator_color4 DarkOrange
+#property indicator_color5 Crimson
+#property indicator_color6 Magenta
+#property indicator_color7 DeepSkyBlue
 
 #property indicator_width1 1
 #property indicator_width2 1
@@ -31,52 +31,67 @@ double StoppingVolumeBuffer[];
 double SellingClimaxBuffer[];
 
 //-------------------- INPUTS ----------------------------------------
-input int      VolMAPeriod              = 20;
-input int      SpreadMAPeriod           = 20;
+input int      VolMAPeriod                = 20;
+input int      SpreadMAPeriod             = 20;
 
-input double   LowVolumeFactor          = 0.70;
-input double   VeryLowVolumeFactor      = 0.60;
-input double   HighVolumeFactor         = 1.80;
-input double   UltraHighVolumeFactor    = 2.20;
+input double   LowVolumeFactor            = 0.70;
+input double   VeryLowVolumeFactor        = 0.60;
+input double   HighVolumeFactor           = 1.80;
+input double   UltraHighVolumeFactor      = 2.20;
 
-input double   NarrowSpreadFactor       = 0.75;
-input double   WideSpreadFactor         = 1.35;
+input double   NarrowSpreadFactor         = 0.75;
+input double   WideSpreadFactor           = 1.35;
 
-input int      FastMAPeriod             = 20;
-input int      MidMAPeriod              = 50;
-input int      SlowMAPeriod             = 200;
-input int      MAMethod                 = MODE_SMA;
-input int      MAPrice                  = PRICE_CLOSE;
+input int      FastMAPeriod               = 20;
+input int      MidMAPeriod                = 50;
+input int      SlowMAPeriod               = 200;
+input int      MAMethod                   = MODE_SMA;
+input int      MAPrice                    = PRICE_CLOSE;
 
-input bool     UseTrendFilter           = true;
-input bool     RequireMAAlignment       = false;
+input bool     UseTrendFilter             = true;
+input bool     RequireMAAlignment         = false;
 
-input bool     UseLevelFilter           = true;
-input int      SwingLookback            = 3;
-input int      LevelsToCheck            = 12;
-input double   LevelDistanceATRFactor   = 0.35;
+input bool     UseLevelFilter             = true;
+input int      SwingLookback              = 3;
+input int      LevelsToCheck              = 12;
+input double   LevelDistanceATRFactor     = 0.35;
 
-input int      ATRPeriod                = 14;
-input double   ArrowOffsetATRFactor     = 0.18;
+input int      ATRPeriod                  = 14;
 
-input bool     EnableAlerts             = true;
-input bool     EnablePopupAlert         = true;
-input bool     EnableSoundAlert         = true;
-input string   SoundFileName            = "alert.wav";
-input bool     AlertOnCurrentBar        = false;
-input bool     OneAlertPerBar           = true;
+// Arrow placement
+input double   ArrowOffsetATRFactor       = 0.18;
+input double   ArrowStackStepATRFactor    = 0.26;
 
-input int      ExtremeLookback          = 7;
-input bool     ClimaxOnlyAtExtremes     = true;
+// Text placement
+input double   FontToATRFactor            = 0.20;
+input double   TextToArrowGapFactor       = 0.60;
+input double   MinTextGapATRFactor        = 0.08;
+input double   PlusExtraATRFactor         = 0.10;
 
-input bool     DrawTextLabels           = true;
-input int      LabelFontSize            = 8;
-input string   LabelFontName            = "Arial";
-input bool     DeleteOldLabels          = true;
-input int      MaxLabelBarsBack         = 300;
+input bool     EnableAlerts               = true;
+input bool     EnablePopupAlert           = true;
+input bool     EnableSoundAlert           = true;
+input string   SoundFileName              = "alert.wav";
+input bool     AlertOnCurrentBar          = false;
+input bool     OneAlertPerBar             = true;
 
-input bool     UseConfirmation          = true;
-input bool     DrawScorePanel           = true;
+input int      ExtremeLookback            = 7;
+input bool     ClimaxOnlyAtExtremes       = true;
+
+input bool     DrawTextLabels             = true;
+input int      LabelFontSize              = 7;
+input string   LabelFontName              = "Arial";
+input bool     DeleteOldLabels            = true;
+input int      MaxLabelBarsBack           = 300;
+
+input bool     UseConfirmation            = true;
+input bool     DrawScorePanel             = true;
+input int      panelY                     = 70;
+
+// ATR5D settings
+input int      ATR5D_PeriodATR            = 14;
+input int      ATR5D_BarsNeeded           = 5;
+input int      ATR5D_MaxLookbackBars      = 60;
 
 //-------------------- INTERNAL --------------------------------------
 datetime lastAlertTimeND = 0;
@@ -109,20 +124,30 @@ string MakeObjName(string prefix, datetime t)
 }
 
 //+------------------------------------------------------------------+
-void DrawLabel(string prefix, datetime t, double price, string text, color clr)
+void CreateOrMoveTextObject(string name, datetime t, double price, string text, color clr, int fontSize, bool placeAbove)
+{
+   if(ObjectFind(0, name) == -1)
+   {
+      if(!ObjectCreate(0, name, OBJ_TEXT, 0, t, price))
+         return;
+   }
+
+   ObjectMove(0, name, 0, t, price);
+   ObjectSetText(name, text, fontSize, LabelFontName, clr);
+   ObjectSetInteger(0, name, OBJPROP_HIDDEN, true);
+   ObjectSetInteger(0, name, OBJPROP_SELECTABLE, false);
+
+   if(placeAbove)
+      ObjectSetInteger(0, name, OBJPROP_ANCHOR, ANCHOR_LOWER);
+   else
+      ObjectSetInteger(0, name, OBJPROP_ANCHOR, ANCHOR_UPPER);
+}
+
+//+------------------------------------------------------------------+
+void DrawSignalText(string prefix, datetime t, double price, string text, color clr, bool placeAbove)
 {
    if(!DrawTextLabels) return;
-
-   string name = MakeObjName(prefix, t);
-   if(ObjectFind(0, name) != -1) return;
-
-   if(!ObjectCreate(0, name, OBJ_TEXT, 0, t, price))
-      return;
-
-   ObjectSetString(0, name, OBJPROP_TEXT, text);
-   ObjectSetString(0, name, OBJPROP_FONT, LabelFontName);
-   ObjectSetInteger(0, name, OBJPROP_FONTSIZE, LabelFontSize);
-   ObjectSetInteger(0, name, OBJPROP_COLOR, clr);
+   CreateOrMoveTextObject(MakeObjName(prefix, t), t, price, text, clr, LabelFontSize, placeAbove);
 }
 
 //+------------------------------------------------------------------+
@@ -133,14 +158,16 @@ void CleanupOldLabels()
    int secondsPerBar = PeriodSeconds();
    if(secondsPerBar <= 0) secondsPerBar = Period() * 60;
 
-   datetime cutoff = TimeCurrent() - (secondsPerBar * MaxLabelBarsBack);
+   datetime cutoff = (datetime)(TimeCurrent() - (secondsPerBar * MaxLabelBarsBack));
 
-   for(int i = ObjectsTotal(0, 0, -1) - 1; i >= 0; i--)
+   for(int i = ObjectsTotal(0, -1, -1) - 1; i >= 0; i--)
    {
       string name = ObjectName(0, i);
+
       if(StringFind(name, "LBL_") == 0)
       {
-         datetime t = (datetime)ObjectGetInteger(0, name, OBJPROP_TIME);
+         datetime t = (datetime)ObjectGetInteger(0, name, OBJPROP_TIME1);
+         if(t == 0) t = (datetime)ObjectGetInteger(0, name, OBJPROP_TIME);
          if(t < cutoff)
             ObjectDelete(0, name);
       }
@@ -148,91 +175,11 @@ void CleanupOldLabels()
 }
 
 //+------------------------------------------------------------------+
-void DrawPanelRow(int row, string text)
-{
-   if(!DrawScorePanel) return;
-
-   string name = "VSA_APlus_Score_Panel" + IntegerToString(row);
-
-   if(ObjectFind(0, name) == -1)
-   {
-      if(!ObjectCreate(0, name, OBJ_LABEL, 0, 0, 0))
-         return;
-   }
-
-   ObjectSetInteger(0, name, OBJPROP_CORNER, CORNER_LEFT_UPPER);
-   ObjectSetInteger(0, name, OBJPROP_XDISTANCE, 10);
-   ObjectSetInteger(0, name, OBJPROP_YDISTANCE, 20 + row * 20);
-   ObjectSetString(0, name, OBJPROP_TEXT, text);
-   ObjectSetString(0, name, OBJPROP_FONT, "Arial");
-   ObjectSetInteger(0, name, OBJPROP_FONTSIZE, 10);
-   ObjectSetInteger(0, name, OBJPROP_COLOR, clrWhite);
-}
-
-//+------------------------------------------------------------------+
-void OnDeinit(const int reason)
-{
-   for(int row = 0; row < 4; row++)
-      ObjectDelete(0, "VSA_APlus_Score_Panel" + IntegerToString(row));
-}
-
-int OnInit()
-{
-   ObjectDelete(0, "VSA_APlus_Score_Panel");
-   IndicatorBuffers(7);
-
-   SetIndexBuffer(0, NoDemandBuffer);
-   SetIndexStyle(0, DRAW_ARROW);
-   SetIndexArrow(0, 234);
-   SetIndexLabel(0, "No Demand");
-
-   SetIndexBuffer(1, BuyingClimaxBuffer);
-   SetIndexStyle(1, DRAW_ARROW);
-   SetIndexArrow(1, 159);
-   SetIndexLabel(1, "Buying Climax");
-
-   SetIndexBuffer(2, NoSupplyBuffer);
-   SetIndexStyle(2, DRAW_ARROW);
-   SetIndexArrow(2, 233);
-   SetIndexLabel(2, "No Supply");
-
-   SetIndexBuffer(3, TestBuffer);
-   SetIndexStyle(3, DRAW_ARROW);
-   SetIndexArrow(3, 108);
-   SetIndexLabel(3, "Test");
-
-   SetIndexBuffer(4, UpthrustBuffer);
-   SetIndexStyle(4, DRAW_ARROW);
-   SetIndexArrow(4, 234);
-   SetIndexLabel(4, "Upthrust");
-
-   SetIndexBuffer(5, StoppingVolumeBuffer);
-   SetIndexStyle(5, DRAW_ARROW);
-   SetIndexArrow(5, 159);
-   SetIndexLabel(5, "Stopping Volume");
-
-   SetIndexBuffer(6, SellingClimaxBuffer);
-   SetIndexStyle(6, DRAW_ARROW);
-   SetIndexArrow(6, 159);
-   SetIndexLabel(6, "Selling Climax");
-
-   ArrayInitialize(NoDemandBuffer, EMPTY_VALUE);
-   ArrayInitialize(BuyingClimaxBuffer, EMPTY_VALUE);
-   ArrayInitialize(NoSupplyBuffer, EMPTY_VALUE);
-   ArrayInitialize(TestBuffer, EMPTY_VALUE);
-   ArrayInitialize(UpthrustBuffer, EMPTY_VALUE);
-   ArrayInitialize(StoppingVolumeBuffer, EMPTY_VALUE);
-   ArrayInitialize(SellingClimaxBuffer, EMPTY_VALUE);
-
-   return(INIT_SUCCEEDED);
-}
-
-//+------------------------------------------------------------------+
 double AvgVolume(const long &tick_volume[], int shift, int period, int bars)
 {
-   if(shift + period >= bars) return(0);
+   if(shift + period >= bars) return(0.0);
 
-   double sum = 0;
+   double sum = 0.0;
    int count = 0;
 
    for(int i = shift + 1; i <= shift + period; i++)
@@ -241,16 +188,16 @@ double AvgVolume(const long &tick_volume[], int shift, int period, int bars)
       count++;
    }
 
-   if(count == 0) return(0);
+   if(count == 0) return(0.0);
    return(sum / count);
 }
 
 //+------------------------------------------------------------------+
 double AvgSpread(const double &high[], const double &low[], int shift, int period, int bars)
 {
-   if(shift + period >= bars) return(0);
+   if(shift + period >= bars) return(0.0);
 
-   double sum = 0;
+   double sum = 0.0;
    int count = 0;
 
    for(int i = shift + 1; i <= shift + period; i++)
@@ -259,7 +206,7 @@ double AvgSpread(const double &high[], const double &low[], int shift, int perio
       count++;
    }
 
-   if(count == 0) return(0);
+   if(count == 0) return(0.0);
    return(sum / count);
 }
 
@@ -276,17 +223,16 @@ double GetMAValue(int period, int shift)
 }
 
 //+------------------------------------------------------------------+
-bool IsNearLevel(int shift, const double &high[], const double &low[], int bars, double &matchedPrice)
+bool IsNearLevel(int shift, const double &high[], const double &low[], int bars, double &price)
 {
-   matchedPrice = 0.0;
+   price = 0.0;
    if(!UseLevelFilter) return(true);
 
    double atr = GetATRValue(shift);
-   if(atr <= 0) return(false);
+   if(atr <= 0.0) return(false);
 
    double tolerance = atr * LevelDistanceATRFactor;
    double priceMid  = (high[shift] + low[shift]) * 0.5;
-
    int found = 0;
 
    for(int i = shift + SwingLookback + 1; i < bars - SwingLookback - 1; i++)
@@ -302,21 +248,13 @@ bool IsNearLevel(int shift, const double &high[], const double &low[], int bars,
 
       if(isSwingHigh)
       {
-         if(MathAbs(priceMid - high[i]) <= tolerance)
-         {
-            matchedPrice = high[i];
-            return(true);
-         }
+         if(MathAbs(priceMid - high[i]) <= tolerance) { price = high[i]; return(true); }
          found++;
       }
 
       if(isSwingLow)
       {
-         if(MathAbs(priceMid - low[i]) <= tolerance)
-         {
-            matchedPrice = low[i];
-            return(true);
-         }
+         if(MathAbs(priceMid - low[i]) <= tolerance) { price = low[i]; return(true); }
          found++;
       }
 
@@ -324,6 +262,239 @@ bool IsNearLevel(int shift, const double &high[], const double &low[], int bars,
    }
 
    return(false);
+}
+
+//+------------------------------------------------------------------+
+double CalcFilteredATR5D()
+{
+   int count = 0;
+   double sumRanges = 0.0;
+
+   for(int shift = 1; shift <= ATR5D_MaxLookbackBars && count < ATR5D_BarsNeeded; shift++)
+   {
+      double hi  = iHigh(NULL, PERIOD_D1, shift);
+      double lo  = iLow(NULL, PERIOD_D1, shift);
+      double atr = iATR(NULL, PERIOD_D1, ATR5D_PeriodATR, shift);
+
+      if(hi <= 0 || lo <= 0 || atr <= 0) continue;
+
+      double range = hi - lo;
+      bool isParanormal = (range >= 2.0 * atr) || (range <= atr / 3.0);
+
+      if(isParanormal) continue;
+
+      sumRanges += range;
+      count++;
+   }
+
+   if(count < ATR5D_BarsNeeded) return(0.0);
+   return(sumRanges / count);
+}
+
+//+------------------------------------------------------------------+
+double GetTextGapPrice(double atr, bool confirmed)
+{
+   double fontHeight = atr * FontToATRFactor;
+   double gap = fontHeight * TextToArrowGapFactor;
+
+   if(gap < atr * MinTextGapATRFactor)
+      gap = atr * MinTextGapATRFactor;
+
+   if(confirmed)
+      gap += atr * PlusExtraATRFactor;
+
+   return(gap);
+}
+
+//+------------------------------------------------------------------+
+void DrawOrUpdatePanel(int score, string trendText, bool nearLevel, bool confirmed, double atr5d, double levelPrice)
+{
+   if(!DrawScorePanel) return;
+
+   string bgName     = "VSA_APlus_Score_BG";
+   string scoreName  = "VSA_APlus_Score_Score";
+   string trendName  = "VSA_APlus_Score_Trend";
+   string levelName  = "VSA_APlus_Score_Level";
+   string confName   = "VSA_APlus_Score_Confirm";
+   string atr5Name   = "VSA_APlus_Score_ATR5D";
+   string gradeName  = "VSA_APlus_Score_Grade";
+
+   color scoreColor = clrDodgerBlue;
+   if(score >= 70) scoreColor = clrLimeGreen;
+   else if(score >= 50) scoreColor = clrGold;
+   else scoreColor = clrTomato;
+
+   color trendColor = clrDodgerBlue;
+   if(trendText == "Bullish") trendColor = clrLimeGreen;
+   else if(trendText == "Bearish") trendColor = clrTomato;
+
+   color levelColor = nearLevel ? clrLimeGreen : clrSilver;
+   color confColor  = confirmed ? clrLimeGreen : clrSilver;
+   color atr5Color  = clrAqua;
+
+   string gradeText = "C";
+   color gradeColor = clrTomato;
+
+   if(score >= 80)
+   {
+      gradeText = "A+";
+      gradeColor = clrLimeGreen;
+   }
+   else if(score >= 65)
+   {
+      gradeText = "B";
+      gradeColor = clrGold;
+   }
+
+   if(ObjectFind(0, bgName) == -1)
+      if(!ObjectCreate(0, bgName, OBJ_RECTANGLE_LABEL, 0, 0, 0)) return;
+   if(ObjectFind(0, scoreName) == -1)
+      if(!ObjectCreate(0, scoreName, OBJ_LABEL, 0, 0, 0)) return;
+   if(ObjectFind(0, trendName) == -1)
+      if(!ObjectCreate(0, trendName, OBJ_LABEL, 0, 0, 0)) return;
+   if(ObjectFind(0, levelName) == -1)
+      if(!ObjectCreate(0, levelName, OBJ_LABEL, 0, 0, 0)) return;
+   if(ObjectFind(0, confName) == -1)
+      if(!ObjectCreate(0, confName, OBJ_LABEL, 0, 0, 0)) return;
+   if(ObjectFind(0, atr5Name) == -1)
+      if(!ObjectCreate(0, atr5Name, OBJ_LABEL, 0, 0, 0)) return;
+   if(ObjectFind(0, gradeName) == -1)
+      if(!ObjectCreate(0, gradeName, OBJ_LABEL, 0, 0, 0)) return;
+
+   ObjectSetInteger(0, bgName, OBJPROP_CORNER, CORNER_LEFT_UPPER);
+   ObjectSetInteger(0, bgName, OBJPROP_XDISTANCE, 8);
+   ObjectSetInteger(0, bgName, OBJPROP_YDISTANCE, panelY - 8);
+   ObjectSetInteger(0, bgName, OBJPROP_XSIZE, 250);
+   ObjectSetInteger(0, bgName, OBJPROP_YSIZE, 128);
+   ObjectSetInteger(0, bgName, OBJPROP_BGCOLOR, clrBlack);
+   ObjectSetInteger(0, bgName, OBJPROP_BORDER_TYPE, BORDER_FLAT);
+   ObjectSetInteger(0, bgName, OBJPROP_COLOR, clrDimGray);
+   ObjectSetInteger(0, bgName, OBJPROP_BACK, false);
+   ObjectSetInteger(0, bgName, OBJPROP_SELECTABLE, false);
+   ObjectSetInteger(0, bgName, OBJPROP_HIDDEN, true);
+
+   string labels[6];
+   labels[0] = scoreName;
+   labels[1] = trendName;
+   labels[2] = levelName;
+   labels[3] = confName;
+   labels[4] = atr5Name;
+   labels[5] = gradeName;
+
+   for(int j = 0; j < 6; j++)
+   {
+      ObjectSetInteger(0, labels[j], OBJPROP_CORNER, CORNER_LEFT_UPPER);
+      ObjectSetInteger(0, labels[j], OBJPROP_BACK, false);
+      ObjectSetInteger(0, labels[j], OBJPROP_SELECTABLE, false);
+      ObjectSetInteger(0, labels[j], OBJPROP_HIDDEN, true);
+      ObjectSetString(0, labels[j], OBJPROP_FONT, "Arial Bold");
+   }
+
+   ObjectSetInteger(0, scoreName, OBJPROP_XDISTANCE, 16);
+   ObjectSetInteger(0, scoreName, OBJPROP_YDISTANCE, panelY);
+   ObjectSetInteger(0, scoreName, OBJPROP_FONTSIZE, 9);
+   ObjectSetInteger(0, scoreName, OBJPROP_COLOR, scoreColor);
+   ObjectSetString(0, scoreName, OBJPROP_TEXT, "Score: " + IntegerToString(score) + "/100");
+
+   ObjectSetInteger(0, trendName, OBJPROP_XDISTANCE, 16);
+   ObjectSetInteger(0, trendName, OBJPROP_YDISTANCE, panelY + 18);
+   ObjectSetInteger(0, trendName, OBJPROP_FONTSIZE, 9);
+   ObjectSetInteger(0, trendName, OBJPROP_COLOR, trendColor);
+   ObjectSetString(0, trendName, OBJPROP_TEXT, "Trend: " + trendText);
+
+   ObjectSetInteger(0, levelName, OBJPROP_XDISTANCE, 16);
+   ObjectSetInteger(0, levelName, OBJPROP_YDISTANCE, panelY + 36);
+   ObjectSetInteger(0, levelName, OBJPROP_FONTSIZE, 9);
+   ObjectSetInteger(0, levelName, OBJPROP_COLOR, levelColor);
+   ObjectSetString(0, levelName, OBJPROP_TEXT, "Level: " + (!UseLevelFilter ? "Off" : (nearLevel ? "Yes, " + DoubleToString(levelPrice, Digits) : "No")));
+
+   ObjectSetInteger(0, confName, OBJPROP_XDISTANCE, 16);
+   ObjectSetInteger(0, confName, OBJPROP_YDISTANCE, panelY + 54);
+   ObjectSetInteger(0, confName, OBJPROP_FONTSIZE, 9);
+   ObjectSetInteger(0, confName, OBJPROP_COLOR, confColor);
+   ObjectSetString(0, confName, OBJPROP_TEXT, "Confirm: " + (confirmed ? "Yes" : "No"));
+
+   ObjectSetInteger(0, atr5Name, OBJPROP_XDISTANCE, 16);
+   ObjectSetInteger(0, atr5Name, OBJPROP_YDISTANCE, panelY + 72);
+   ObjectSetInteger(0, atr5Name, OBJPROP_FONTSIZE, 9);
+   ObjectSetInteger(0, atr5Name, OBJPROP_COLOR, atr5Color);
+   ObjectSetString(0, atr5Name, OBJPROP_TEXT, "ATR5D: " + DoubleToString(atr5d, Digits));
+
+   ObjectSetInteger(0, gradeName, OBJPROP_XDISTANCE, 185);
+   ObjectSetInteger(0, gradeName, OBJPROP_YDISTANCE, panelY + 18);
+   ObjectSetInteger(0, gradeName, OBJPROP_FONTSIZE, 16);
+   ObjectSetInteger(0, gradeName, OBJPROP_COLOR, gradeColor);
+   ObjectSetString(0, gradeName, OBJPROP_TEXT, gradeText);
+}
+
+//+------------------------------------------------------------------+
+int OnInit()
+{
+   IndicatorBuffers(7);
+
+   SetIndexBuffer(0, NoDemandBuffer);
+   SetIndexStyle(0, DRAW_ARROW);
+   SetIndexArrow(0, 234);
+   SetIndexLabel(0, "No Demand");
+
+   SetIndexBuffer(1, BuyingClimaxBuffer);
+   SetIndexStyle(1, DRAW_ARROW);
+   SetIndexArrow(1, 234);
+   SetIndexLabel(1, "Buying Climax");
+
+   SetIndexBuffer(2, NoSupplyBuffer);
+   SetIndexStyle(2, DRAW_ARROW);
+   SetIndexArrow(2, 233);
+   SetIndexLabel(2, "No Supply");
+
+   SetIndexBuffer(3, TestBuffer);
+   SetIndexStyle(3, DRAW_ARROW);
+   SetIndexArrow(3, 233);
+   SetIndexLabel(3, "Test");
+
+   SetIndexBuffer(4, UpthrustBuffer);
+   SetIndexStyle(4, DRAW_ARROW);
+   SetIndexArrow(4, 234);
+   SetIndexLabel(4, "Upthrust");
+
+   SetIndexBuffer(5, StoppingVolumeBuffer);
+   SetIndexStyle(5, DRAW_ARROW);
+   SetIndexArrow(5, 233);
+   SetIndexLabel(5, "Stopping Volume");
+
+   SetIndexBuffer(6, SellingClimaxBuffer);
+   SetIndexStyle(6, DRAW_ARROW);
+   SetIndexArrow(6, 233);
+   SetIndexLabel(6, "Selling Climax");
+
+   ArrayInitialize(NoDemandBuffer, EMPTY_VALUE);
+   ArrayInitialize(BuyingClimaxBuffer, EMPTY_VALUE);
+   ArrayInitialize(NoSupplyBuffer, EMPTY_VALUE);
+   ArrayInitialize(TestBuffer, EMPTY_VALUE);
+   ArrayInitialize(UpthrustBuffer, EMPTY_VALUE);
+   ArrayInitialize(StoppingVolumeBuffer, EMPTY_VALUE);
+   ArrayInitialize(SellingClimaxBuffer, EMPTY_VALUE);
+
+   return(INIT_SUCCEEDED);
+}
+
+//+------------------------------------------------------------------+
+void OnDeinit(const int reason)
+{
+   ObjectDelete(0, "VSA_APlus_Score_BG");
+   ObjectDelete(0, "VSA_APlus_Score_Score");
+   ObjectDelete(0, "VSA_APlus_Score_Trend");
+   ObjectDelete(0, "VSA_APlus_Score_Level");
+   ObjectDelete(0, "VSA_APlus_Score_Confirm");
+   ObjectDelete(0, "VSA_APlus_Score_ATR5D");
+   ObjectDelete(0, "VSA_APlus_Score_Grade");
+
+   for(int i = ObjectsTotal(0, -1, -1) - 1; i >= 0; i--)
+   {
+      string objName = ObjectName(0, i);
+      if(StringFind(objName, "LBL_") == 0)
+         ObjectDelete(0, objName);
+   }
 }
 
 //+------------------------------------------------------------------+
@@ -336,7 +507,6 @@ bool IsDownTrend(int shift)
 
    bool basic = (closePrice < ma50 && closePrice < ma200);
    if(!RequireMAAlignment) return basic;
-
    return (basic && ma20 < ma50 && ma50 < ma200);
 }
 
@@ -350,17 +520,16 @@ bool IsUpTrend(int shift)
 
    bool basic = (closePrice > ma50 && closePrice > ma200);
    if(!RequireMAAlignment) return basic;
-
    return (basic && ma20 > ma50 && ma50 > ma200);
 }
 
 //+------------------------------------------------------------------+
 bool IsWeakCloseNearLow(double highPrice, double lowPrice, double closePrice)
 {
-   double spread = highPrice - lowPrice;
-   if(spread <= 0) return(false);
+   double spreadValue = highPrice - lowPrice;
+   if(spreadValue <= 0.0) return(false);
 
-   double closePos = (closePrice - lowPrice) / spread;
+   double closePos = (closePrice - lowPrice) / spreadValue;
    return(closePos < 0.35);
 }
 
@@ -422,17 +591,15 @@ bool ConfirmUpthrust(const double &close[], const double &low[], int i)
 
 //+------------------------------------------------------------------+
 void FireAlert(string signalName, datetime barTime, double price, datetime &lastSignalTime)
-{      
+{
    if(!EnableAlerts) return;
    if(OneAlertPerBar && lastSignalTime == barTime) return;
 
    string msg = Symbol() + " " + TFToStr(Period()) + " " + signalName + " at " + DoubleToString(price, Digits);
-   
-   Print(TimeToString(barTime, TIME_SECONDS), " | ", Symbol(), " ", TFToStr(Period()), " | ", signalName, " | ", DoubleToString(price, Digits));
 
    if(EnablePopupAlert) Alert(msg);
    if(EnableSoundAlert) PlaySound(SoundFileName);
-   
+
    lastSignalTime = barTime;
 }
 
@@ -453,8 +620,7 @@ int CalcAPlusScore(int shift, bool nearLevel, bool downTrend, bool upTrend, bool
    if((c < ma20 && c < ma50 && c < ma200) || (c > ma20 && c > ma50 && c > ma200))
       score += 15;
 
-   if(atr > 0) score += 15;
-
+   if(atr > 0.0) score += 15;
    if(score > 100) score = 100;
    return(score);
 }
@@ -494,14 +660,11 @@ int OnCalculate(const int rates_total,
       double avgSpr = AvgSpread(high, low, i, SpreadMAPeriod, rates_total);
       double atr    = GetATRValue(i);
 
-      if(avgVol <= 0 || avgSpr <= 0 || atr <= 0) continue;
-
-      double ignoredLevel;
-      bool nearLevel = IsNearLevel(i, high, low, rates_total, ignoredLevel);
-      if(!nearLevel) continue;
+      if(avgVol <= 0.0 || avgSpr <= 0.0 || atr <= 0.0) continue;
+      double ignoredPrice;
+      if(!IsNearLevel(i, high, low, rates_total, ignoredPrice)) continue;
 
       double barSpread = high[i] - low[i];
-      double offset    = atr * ArrowOffsetATRFactor;
 
       bool downTrend    = IsDownTrend(i);
       bool upTrend      = IsUpTrend(i);
@@ -515,113 +678,134 @@ int OnCalculate(const int rates_total,
       bool ultraHighVol = (tick_volume[i] > avgVol * UltraHighVolumeFactor);
 
       int signalShift = AlertOnCurrentBar ? 0 : 1;
-
       bool atHigh = IsLocalHighExtreme(high, i, rates_total, ExtremeLookback);
       bool atLow  = IsLocalLowExtreme(low, i, rates_total, ExtremeLookback);
 
-      // 1) No Demand
+      int topStack = 0;
+      int lowStack = 0;
+
       bool noDemand = isUpBar && narrowSpread && lowVolume;
       if(UseTrendFilter) noDemand = noDemand && downTrend;
       bool ndConfirmed = (!UseConfirmation || ConfirmNoDemand(close, low, i));
 
       if(noDemand)
       {
-         double y = high[i] + offset;
-         NoDemandBuffer[i] = y;
-         DrawLabel("LBL_ND", time[i], y + offset * 0.35, ndConfirmed ? "ND+" : "ND", DodgerBlue);
+         double arrowY = high[i] + atr * (ArrowOffsetATRFactor + topStack * ArrowStackStepATRFactor);
+         double textY  = arrowY + GetTextGapPrice(atr, ndConfirmed) + atr * 0.3;
+
+         NoDemandBuffer[i] = arrowY;
+         DrawSignalText("LBL_ND", time[i], textY, ndConfirmed ? "ND+" : "ND", DodgerBlue, true);
+         topStack++;
+
          if(i == signalShift && ndConfirmed)
             FireAlert("No Demand Confirmed", time[i], high[i], lastAlertTimeND);
       }
 
-      // 2) Buying Climax
       bool buyingClimax = highVolume && wideSpread && atHigh;
       if(ClimaxOnlyAtExtremes) buyingClimax = buyingClimax && atHigh;
 
       if(buyingClimax)
       {
-         double y = high[i] + offset * 1.2;
-         BuyingClimaxBuffer[i] = y;
-         DrawLabel("LBL_BC", time[i], y + offset * 0.35, "BC", Red);
+         double arrowY = high[i] + atr * (ArrowOffsetATRFactor + topStack * ArrowStackStepATRFactor);
+         double textY  = arrowY + GetTextGapPrice(atr, false) + atr * 0.3;
+
+         BuyingClimaxBuffer[i] = arrowY;
+         DrawSignalText("LBL_BC", time[i], textY, "BC", Red, true);
+         topStack++;
+
          if(i == signalShift)
             FireAlert("Buying Climax", time[i], high[i], lastAlertTimeBC);
       }
 
-      // 3) No Supply
       bool noSupply = isDownBar && narrowSpread && lowVolume;
       if(UseTrendFilter) noSupply = noSupply && upTrend;
       bool nsConfirmed = (!UseConfirmation || ConfirmNoSupply(close, high, i));
 
       if(noSupply)
       {
-         double y = low[i] - offset;
-         NoSupplyBuffer[i] = y;
-         DrawLabel("LBL_NS", time[i], y - offset * 0.35, nsConfirmed ? "NS+" : "NS", LimeGreen);
+         double arrowY = low[i] - atr * (ArrowOffsetATRFactor + lowStack * ArrowStackStepATRFactor);
+         double textY  = arrowY - GetTextGapPrice(atr, nsConfirmed);
+
+         NoSupplyBuffer[i] = arrowY;
+         DrawSignalText("LBL_NS", time[i], textY, nsConfirmed ? "NS+" : "NS", LimeGreen, false);
+         lowStack++;
+
          if(i == signalShift && nsConfirmed)
             FireAlert("No Supply Confirmed", time[i], low[i], lastAlertTimeNS);
       }
 
-      // 4) Test
       bool testSignal = isDownBar && narrowSpread && veryLowVol && !IsWeakCloseNearLow(high[i], low[i], close[i]);
       if(UseTrendFilter) testSignal = testSignal && upTrend;
       bool testConfirmed = (!UseConfirmation || ConfirmTest(close, high, i));
 
       if(testSignal)
       {
-         double y = low[i] - offset * 1.3;
-         TestBuffer[i] = y;
-         DrawLabel("LBL_TS", time[i], y - offset * 0.35, testConfirmed ? "Test+" : "Test", Gold);
+         double arrowY = low[i] - atr * (ArrowOffsetATRFactor + lowStack * ArrowStackStepATRFactor);
+         double textY  = arrowY - GetTextGapPrice(atr, testConfirmed);
+
+         TestBuffer[i] = arrowY;
+         DrawSignalText("LBL_TS", time[i], textY, testConfirmed ? "T+" : "T", DarkOrange, false);
+         lowStack++;
+
          if(i == signalShift && testConfirmed)
             FireAlert("Test Confirmed", time[i], low[i], lastAlertTimeTS);
       }
 
-      // 5) Upthrust
       bool upthrust = wideSpread && highVolume && IsWeakCloseNearLow(high[i], low[i], close[i]) && (high[i] > high[i+1]);
       if(UseTrendFilter) upthrust = upthrust && downTrend;
       bool utConfirmed = (!UseConfirmation || ConfirmUpthrust(close, low, i));
 
       if(upthrust)
       {
-         double y = high[i] + offset * 1.4;
-         UpthrustBuffer[i] = y;
-         DrawLabel("LBL_UT", time[i], y + offset * 0.35, utConfirmed ? "UT+" : "UT", Crimson);
+         double arrowY = high[i] + atr * (ArrowOffsetATRFactor + topStack * ArrowStackStepATRFactor);
+         double textY  = arrowY + GetTextGapPrice(atr, utConfirmed) + atr * 0.3;
+
+         UpthrustBuffer[i] = arrowY;
+         DrawSignalText("LBL_UT", time[i], textY, utConfirmed ? "UT+" : "UT", Crimson, true);
+         topStack++;
+
          if(i == signalShift && utConfirmed)
             FireAlert("Upthrust Confirmed", time[i], high[i], lastAlertTimeUT);
       }
 
-      // 6) Stopping Volume
       bool stoppingVol = isDownBar && wideSpread && ultraHighVol && !IsWeakCloseNearLow(high[i], low[i], close[i]);
       if(UseTrendFilter)
       {
-         double ma20 = GetMAValue(FastMAPeriod, i);
-         stoppingVol = stoppingVol && (close[i] < ma20 || downTrend);
+         double ma20Now = GetMAValue(FastMAPeriod, i);
+         stoppingVol = stoppingVol && (close[i] < ma20Now || downTrend);
       }
 
       if(stoppingVol)
       {
-         double y = low[i] - offset * 1.6;
-         StoppingVolumeBuffer[i] = y;
-         DrawLabel("LBL_SV", time[i], y - offset * 0.35, "SV", Magenta);
+         double arrowY = low[i] - atr * (ArrowOffsetATRFactor + lowStack * ArrowStackStepATRFactor);
+         double textY  = arrowY - GetTextGapPrice(atr, false);
+
+         StoppingVolumeBuffer[i] = arrowY;
+         DrawSignalText("LBL_SV", time[i], textY, "SV", Magenta, false);
+         lowStack++;
+
          if(i == signalShift)
             FireAlert("Stopping Volume", time[i], low[i], lastAlertTimeSV);
       }
 
-      // 7) Selling Climax
       bool sellingClimax = highVolume && wideSpread && atLow;
       if(ClimaxOnlyAtExtremes) sellingClimax = sellingClimax && atLow;
 
       if(sellingClimax)
       {
-         double y = low[i] - offset * 1.2;
-         SellingClimaxBuffer[i] = y;
-         DrawLabel("LBL_SC", time[i], y - offset * 0.35, "SC", DeepSkyBlue);
+         double arrowY = low[i] - atr * (ArrowOffsetATRFactor + lowStack * ArrowStackStepATRFactor);
+         double textY  = arrowY - GetTextGapPrice(atr, false);
+
+         SellingClimaxBuffer[i] = arrowY;
+         DrawSignalText("LBL_SC", time[i], textY, "SC", DeepSkyBlue, false);
+         lowStack++;
+
          if(i == signalShift)
             FireAlert("Selling Climax", time[i], low[i], lastAlertTimeSC);
       }
    }
 
-   // Score panel for last closed bar
    int s = 1;
-
    double levelPrice;
    bool nearLevelNow = IsNearLevel(s, high, low, rates_total, levelPrice);
    bool downTrendNow = IsDownTrend(s);
@@ -658,19 +842,13 @@ int OnCalculate(const int rates_total,
       confirmedNow = ndNow || nsNow || tsNow || utNow;
 
    int score = CalcAPlusScore(s, nearLevelNow, downTrendNow, upTrendNow, confirmedNow, GetATRValue(s));
+   double atr5d = CalcFilteredATR5D();
 
    string state = "Neutral";
    if(downTrendNow) state = "Bearish";
    if(upTrendNow)   state = "Bullish";
 
-   string levelText = "No";
-   if(!UseLevelFilter) levelText = "Off";
-   else if(nearLevelNow) levelText = "Yes, " + DoubleToString(levelPrice, _Digits);
-
-   DrawPanelRow(0, "VSA A+ Score: " + IntegerToString(score) + "/100");
-   DrawPanelRow(1, "Trend: " + state);
-   DrawPanelRow(2, "Level: " + levelText);
-   DrawPanelRow(3, "Confirmed: " + (confirmedNow ? "Yes" : "No"));
+   DrawOrUpdatePanel(score, state, nearLevelNow, confirmedNow, atr5d, levelPrice);
 
    return(rates_total);
 }
