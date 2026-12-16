@@ -148,11 +148,11 @@ void CleanupOldLabels()
 }
 
 //+------------------------------------------------------------------+
-void DrawOrUpdatePanel(string text)
+void DrawPanelRow(int row, string text)
 {
    if(!DrawScorePanel) return;
 
-   string name = "VSA_APlus_Score_Panel";
+   string name = "VSA_APlus_Score_Panel" + IntegerToString(row);
 
    if(ObjectFind(0, name) == -1)
    {
@@ -162,7 +162,7 @@ void DrawOrUpdatePanel(string text)
 
    ObjectSetInteger(0, name, OBJPROP_CORNER, CORNER_LEFT_UPPER);
    ObjectSetInteger(0, name, OBJPROP_XDISTANCE, 10);
-   ObjectSetInteger(0, name, OBJPROP_YDISTANCE, 20);
+   ObjectSetInteger(0, name, OBJPROP_YDISTANCE, 20 + row * 20);
    ObjectSetString(0, name, OBJPROP_TEXT, text);
    ObjectSetString(0, name, OBJPROP_FONT, "Arial");
    ObjectSetInteger(0, name, OBJPROP_FONTSIZE, 10);
@@ -170,8 +170,15 @@ void DrawOrUpdatePanel(string text)
 }
 
 //+------------------------------------------------------------------+
+void OnDeinit(const int reason)
+{
+   for(int row = 0; row < 4; row++)
+      ObjectDelete(0, "VSA_APlus_Score_Panel" + IntegerToString(row));
+}
+
 int OnInit()
 {
+   ObjectDelete(0, "VSA_APlus_Score_Panel");
    IndicatorBuffers(7);
 
    SetIndexBuffer(0, NoDemandBuffer);
@@ -269,8 +276,9 @@ double GetMAValue(int period, int shift)
 }
 
 //+------------------------------------------------------------------+
-bool IsNearLevel(int shift, const double &high[], const double &low[], int bars)
+bool IsNearLevel(int shift, const double &high[], const double &low[], int bars, double &matchedPrice)
 {
+   matchedPrice = 0.0;
    if(!UseLevelFilter) return(true);
 
    double atr = GetATRValue(shift);
@@ -294,13 +302,21 @@ bool IsNearLevel(int shift, const double &high[], const double &low[], int bars)
 
       if(isSwingHigh)
       {
-         if(MathAbs(priceMid - high[i]) <= tolerance) return(true);
+         if(MathAbs(priceMid - high[i]) <= tolerance)
+         {
+            matchedPrice = high[i];
+            return(true);
+         }
          found++;
       }
 
       if(isSwingLow)
       {
-         if(MathAbs(priceMid - low[i]) <= tolerance) return(true);
+         if(MathAbs(priceMid - low[i]) <= tolerance)
+         {
+            matchedPrice = low[i];
+            return(true);
+         }
          found++;
       }
 
@@ -480,7 +496,8 @@ int OnCalculate(const int rates_total,
 
       if(avgVol <= 0 || avgSpr <= 0 || atr <= 0) continue;
 
-      bool nearLevel = IsNearLevel(i, high, low, rates_total);
+      double ignoredLevel;
+      bool nearLevel = IsNearLevel(i, high, low, rates_total, ignoredLevel);
       if(!nearLevel) continue;
 
       double barSpread = high[i] - low[i];
@@ -605,7 +622,8 @@ int OnCalculate(const int rates_total,
    // Score panel for last closed bar
    int s = 1;
 
-   bool nearLevelNow = IsNearLevel(s, high, low, rates_total);
+   double levelPrice;
+   bool nearLevelNow = IsNearLevel(s, high, low, rates_total, levelPrice);
    bool downTrendNow = IsDownTrend(s);
    bool upTrendNow   = IsUpTrend(s);
    bool confirmedNow = false;
@@ -645,13 +663,14 @@ int OnCalculate(const int rates_total,
    if(downTrendNow) state = "Bearish";
    if(upTrendNow)   state = "Bullish";
 
-   string panelText =
-      "VSA A+ Score: " + IntegerToString(score) + "/100\n" +
-      "Trend: " + state + "\n" +
-      "Near level: " + (nearLevelNow ? "Yes" : "No") + "\n" +
-      "Confirmed: " + (confirmedNow ? "Yes" : "No");
+   string levelText = "No";
+   if(!UseLevelFilter) levelText = "Off";
+   else if(nearLevelNow) levelText = "Yes, " + DoubleToString(levelPrice, _Digits);
 
-   DrawOrUpdatePanel(panelText);
+   DrawPanelRow(0, "VSA A+ Score: " + IntegerToString(score) + "/100");
+   DrawPanelRow(1, "Trend: " + state);
+   DrawPanelRow(2, "Level: " + levelText);
+   DrawPanelRow(3, "Confirmed: " + (confirmedNow ? "Yes" : "No"));
 
    return(rates_total);
 }
